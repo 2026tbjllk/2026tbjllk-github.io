@@ -1,11 +1,354 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <title>我的个人主页</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MLP 参数学习：从零实现与可视化</title>
+<script src="assets/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#f6f8fa; --card:#ffffff; --ink:#1f2328; --muted:#57606a;
+    --border:#d0d7de; --blue:#2563eb; --orange:#e0603a; --green:#16a34a;
+    --purple:#8b5cf6; --sky:#0ea5e9; --soft:#eef4ff; --shadow:0 1px 3px rgba(27,31,36,.08),0 8px 24px rgba(27,31,36,.04);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.7;font-size:15px}
+  a{color:var(--blue);text-decoration:none}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 22px}
+
+  /* Hero */
+  header.hero{background:linear-gradient(135deg,#1e3a8a 0%,#2563eb 55%,#3b82f6 100%);color:#fff;padding:64px 0 56px;position:relative;overflow:hidden}
+  header.hero::after{content:"";position:absolute;right:-80px;top:-80px;width:360px;height:360px;border:1px solid rgba(255,255,255,.15);border-radius:50%;box-shadow:0 0 0 40px rgba(255,255,255,.04),0 0 0 90px rgba(255,255,255,.03)}
+  .badge{display:inline-block;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);padding:4px 12px;border-radius:20px;font-size:12px;letter-spacing:.5px;margin-bottom:18px}
+  header.hero h1{font-size:34px;line-height:1.3;font-weight:800;margin-bottom:14px;position:relative;z-index:1}
+  header.hero p.sub{font-size:16px;opacity:.92;max-width:720px;position:relative;z-index:1}
+  .meta{display:flex;gap:22px;flex-wrap:wrap;margin-top:26px;font-size:13px;opacity:.9;position:relative;z-index:1}
+  .meta span{display:flex;align-items:center;gap:6px}
+
+  /* Nav */
+  nav.toc{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--border)}
+  nav.toc .wrap{display:flex;gap:4px;overflow-x:auto;padding:10px 22px}
+  nav.toc a{white-space:nowrap;padding:6px 12px;border-radius:8px;color:var(--muted);font-size:13px;font-weight:600}
+  nav.toc a:hover{background:var(--soft);color:var(--blue)}
+
+  /* Sections */
+  section{padding:46px 0 8px}
+  .sec-tag{color:var(--blue);font-weight:700;font-size:12px;letter-spacing:1.5px;text-transform:uppercase}
+  section h2{font-size:25px;font-weight:800;margin:6px 0 10px;letter-spacing:-.3px}
+  section > .wrap > p.lead{color:var(--muted);max-width:820px;margin-bottom:24px}
+
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);padding:24px;margin-bottom:20px}
+  .grid{display:grid;gap:18px}
+  .g2{grid-template-columns:repeat(2,1fr)}
+  .g3{grid-template-columns:repeat(3,1fr)}
+  @media(max-width:820px){.g2,.g3{grid-template-columns:1fr}}
+
+  .feature{padding:20px;border-radius:12px;background:var(--card);border:1px solid var(--border)}
+  .feature .ic{width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:19px;background:var(--soft);margin-bottom:12px}
+  .feature h3{font-size:15px;margin-bottom:6px}
+  .feature p{color:var(--muted);font-size:13.5px}
+
+  .stat{text-align:center;padding:22px 12px}
+  .stat .num{font-size:32px;font-weight:800;color:var(--blue)}
+  .stat .lbl{color:var(--muted);font-size:13px;margin-top:4px}
+
+  figure{margin:0}
+  figure img{width:100%;border:1px solid var(--border);border-radius:10px;display:block}
+  figcaption{color:var(--muted);font-size:12.5px;text-align:center;margin-top:10px}
+  .chart-box{position:relative;height:320px}
+  .chart-title{font-weight:700;font-size:14px;margin-bottom:2px}
+  .chart-sub{color:var(--muted);font-size:12px;margin-bottom:14px}
+
+  code{background:#eef1f4;color:#b3306b;padding:2px 6px;border-radius:5px;font-size:13px;font-family:"SFMono-Regular",Consolas,monospace}
+  pre{background:#0d1117;color:#c9d1d9;padding:18px 20px;border-radius:10px;overflow-x:auto;font-size:12.5px;line-height:1.6;font-family:"SFMono-Regular",Consolas,monospace}
+  pre .k{color:#ff7b72} pre .s{color:#a5d6ff} pre .c{color:#8b949e} pre .f{color:#d2a8ff}
+
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--border)}
+  th{background:var(--soft);color:var(--ink);font-weight:700}
+  td{color:var(--muted)}
+
+  .note{border-left:3px solid var(--blue);background:var(--soft);padding:12px 16px;border-radius:0 8px 8px 0;color:#1e40af;font-size:13.5px;margin-top:14px}
+  .formula{background:#fbfcfe;border:1px dashed var(--border);border-radius:10px;padding:16px 20px;font-family:"SFMono-Regular",Consolas,monospace;font-size:13.5px;color:#24292f;margin:10px 0;overflow-x:auto}
+  footer{margin-top:50px;padding:30px 0 46px;text-align:center;color:var(--muted);font-size:13px;border-top:1px solid var(--border)}
+</style>
 </head>
 <body>
-    <h1>你好，这是我的第一个GitHub个人网站！</h1>
-    <p>我是唐彪俊，目前使用WorkBuddy和Trae，使用了workBuddy帮我解决网站问题，也让它帮我生成了一些学习资料和演讲稿，取得了比较好的效果</p>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="badge">机器学习课程作业 · 深度学习基础</span>
+    <h1>多层感知机（MLP）的参数学习<br>从零实现与可视化分析</h1>
+    <p class="sub">用纯 NumPy 手写前向传播、反向传播与参数更新，再用 PyTorch 对照验证。通过损失曲线、决策边界演化与权重热力图，直观展示网络如何一步步"学会"参数。</p>
+    <div class="meta">
+      <span>◈ 作者：小小木</span>
+      <span>◈ 框架：NumPy + PyTorch</span>
+      <span>◈ 数据集：Moons / Circles / XOR</span>
+      <span>◈ 交互图表 + 静态可视化</span>
+    </div>
+  </div>
+</header>
+
+<nav class="toc"><div class="wrap">
+  <a href="#overview">概述</a>
+  <a href="#principle">原理</a>
+  <a href="#framework">双实现对照</a>
+  <a href="#learning">参数学习过程</a>
+  <a href="#hyper">超参数实验</a>
+  <a href="#datasets">数据集验证</a>
+  <a href="#code">代码结构</a>
+  <a href="#conclusion">结论</a>
+</div></nav>
+
+<!-- ============ 概述 ============ -->
+<section id="overview"><div class="wrap">
+  <div class="sec-tag">01 / Overview</div>
+  <h2>这个作业做了什么</h2>
+  <p class="lead">围绕"参数是如何被学习出来的"这一核心问题，完成一套可复现的 MLP 实验。既手写实现理解底层机制，又用框架对照验证正确性，并用多组可视化把抽象的训练过程变得可见。</p>
+  <div class="grid g3">
+    <div class="feature"><div class="ic">🧮</div><h3>从零实现反向传播</h3><p>不依赖任何深度学习框架，用 NumPy 实现前向/反向传播、He 初始化、SGD/Momentum/Adam 三种优化器。</p></div>
+    <div class="feature"><div class="ic">⚡</div><h3>PyTorch 对照验证</h3><p>搭建结构完全一致的 nn.Module，用 autograd 自动求导，验证手写实现的正确性与收敛差异。</p></div>
+    <div class="feature"><div class="ic">📊</div><h3>参数学习可视化</h3><p>损失/准确率曲线、决策边界演化、权重矩阵热力图，多角度呈现"学习"这件事。</p></div>
+  </div>
+  <div class="grid g3" style="margin-top:18px">
+    <div class="card stat"><div class="num" id="acc-moons">—</div><div class="lbl">Moons 准确率</div></div>
+    <div class="card stat"><div class="num" id="acc-circles">—</div><div class="lbl">Circles 准确率</div></div>
+    <div class="card stat"><div class="num" id="acc-xor">—</div><div class="lbl">XOR 准确率</div></div>
+  </div>
+</div></section>
+
+<!-- ============ 原理 ============ -->
+<section id="principle"><div class="wrap">
+  <div class="sec-tag">02 / Principle</div>
+  <h2>网络结构与学习原理</h2>
+  <p class="lead">采用 2 → 8 → 8 → 1 的全连接网络，隐藏层用 ReLU，输出层用 Sigmoid 做二分类。参数学习的本质是：用链式法则求出损失对每个权重的梯度，再沿梯度反方向更新。</p>
+  <div class="grid g2">
+    <div class="card">
+      <div class="chart-title">前向传播 Forward</div>
+      <div class="formula">Z⁽ˡ⁾ = A⁽ˡ⁻¹⁾ · W⁽ˡ⁾ + b⁽ˡ⁾<br>A⁽ˡ⁾ = ReLU(Z⁽ˡ⁾)<br>ŷ = σ(Z⁽ᴸ⁾)</div>
+      <p style="color:var(--muted);font-size:13.5px">每一层把上一层的输出做线性变换再过激活函数，逐层传递直到输出概率。</p>
+      <div class="chart-title" style="margin-top:18px">损失函数 Loss</div>
+      <div class="formula">L = −[y·log(ŷ) + (1−y)·log(1−ŷ)]</div>
+      <p style="color:var(--muted);font-size:13.5px">二元交叉熵（BCE），衡量预测概率与真实标签的差距。</p>
+    </div>
+    <div class="card">
+      <div class="chart-title">反向传播 Backward</div>
+      <div class="formula">∂L/∂W⁽ˡ⁾ = (A⁽ˡ⁻¹⁾)ᵀ · δ⁽ˡ⁾<br>δ⁽ᴸ⁾ = (ŷ − y) / m<br>δ⁽ˡ⁾ = (δ⁽ˡ⁺¹⁾ · W⁽ˡ⁺¹⁾ᵀ) ⊙ g′(Z⁽ˡ⁾)</div>
+      <p style="color:var(--muted);font-size:13.5px">从输出层往回，用链式法则逐层计算梯度；<code>g′</code> 是激活函数的导数。</p>
+      <div class="chart-title" style="margin-top:18px">参数更新 Update</div>
+      <div class="formula">W ← W − η · ∂L/∂W</div>
+      <p style="color:var(--muted);font-size:13.5px">η 为学习率。Momentum 加入动量项，Adam 进一步做自适应学习率与偏差校正。</p>
+    </div>
+  </div>
+  <div class="note">💡 手写实现里一个真实的坑：<code>y</code> 形状是 <code>(m,)</code> 而预测 <code>p</code> 是 <code>(m,1)</code>，直接相乘会触发 NumPy 广播成 <code>(m,m)</code> 矩阵，导致损失虚高。需统一 reshape 后再算——这也是理解张量形状的很好一课。</div>
+</div></section>
+
+<!-- ============ 双实现对照 ============ -->
+<section id="framework"><div class="wrap">
+  <div class="sec-tag">03 / From Scratch vs Framework</div>
+  <h2>手写实现 vs PyTorch 对照</h2>
+  <p class="lead">同一网络结构、同一数据集、同一优化器（Adam, lr=0.05）。两条曲线高度吻合，说明手写反向传播是正确的；细微差异来自初始化与浮点实现的差别。悬停可查看具体数值。</p>
+  <div class="card">
+    <div class="grid g2">
+      <div>
+        <div class="chart-title">训练损失对比</div><div class="chart-sub">NumPy vs PyTorch · Moons 数据集</div>
+        <div class="chart-box"><canvas id="fwLoss"></canvas></div>
+      </div>
+      <div>
+        <div class="chart-title">训练准确率对比</div><div class="chart-sub">两者都收敛到接近 100%</div>
+        <div class="chart-box"><canvas id="fwAcc"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <figure>
+    <img src="assets/framework_compare.png" alt="框架对照曲线">
+    <figcaption>图：静态版对照曲线（matplotlib 生成），交互版见上方。</figcaption>
+  </figure>
+</div></section>
+
+<!-- ============ 参数学习过程 ============ -->
+<section id="learning"><div class="wrap">
+  <div class="sec-tag">04 / Learning in Action</div>
+  <h2>参数学习的直观过程</h2>
+  <p class="lead">"学习参数"到底发生了什么？下面两张图给出最直观的答案：决策边界随着权重更新从一条随机直线，逐渐扭曲成贴合数据的形状；而权重矩阵本身也从随机的杂乱分布，变成了有结构的有序模式。</p>
+  <figure style="margin-bottom:20px">
+    <img src="assets/decision_evolution.png" alt="决策边界演化">
+    <figcaption>图 1：决策边界演化。epoch 0 时网络随机猜测（近乎直线），随着反向传播更新权重，边界在 epoch 50 已初具形状，epoch 200 完美分离两类月牙形数据。</figcaption>
+  </figure>
+  <figure>
+    <img src="assets/weight_heatmap.png" alt="权重热力图">
+    <figcaption>图 2：第一隐藏层权重矩阵 W¹。训练前（左）是随机初始化的小数值噪声；训练后（右）形成了清晰的数值结构——这正是"学习到的参数"。</figcaption>
+  </figure>
+</div></section>
+
+<!-- ============ 超参数实验 ============ -->
+<section id="hyper"><div class="wrap">
+  <div class="sec-tag">05 / Hyperparameter Study</div>
+  <h2>超参数对学习的影响</h2>
+  <p class="lead">分别改变优化器、学习率、激活函数和正则化强度，观察收敛行为的差异。每组实验都固定其他条件，只改变一个变量——这是标准的控制变量法。</p>
+
+  <div class="card">
+    <div class="chart-title">优化器对比</div><div class="chart-sub">SGD 收敛慢，Momentum 加速，Adam 最快最稳</div>
+    <div class="chart-box"><canvas id="chOpt"></canvas></div>
+  </div>
+  <div class="grid g2">
+    <div class="card">
+      <div class="chart-title">学习率对比</div><div class="chart-sub">过小收敛慢，过大震荡</div>
+      <div class="chart-box"><canvas id="chLr"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="chart-title">激活函数对比</div><div class="chart-sub">ReLU / Tanh / Sigmoid</div>
+      <div class="chart-box"><canvas id="chAct"></canvas></div>
+    </div>
+  </div>
+  <div class="grid g2">
+    <figure><img src="assets/learning_rates.png" alt="学习率"><figcaption>不同学习率的损失曲线</figcaption></figure>
+    <figure><img src="assets/activations.png" alt="激活函数"><figcaption>不同激活函数的损失曲线</figcaption></figure>
+  </div>
+  <div class="card" style="margin-top:18px">
+    <div class="chart-title">L2 正则化效果</div><div class="chart-sub">在带噪声的圆形数据上，正则化抑制过拟合</div>
+    <div class="grid g2" style="align-items:center">
+      <div class="chart-box"><canvas id="chReg"></canvas></div>
+      <figure><img src="assets/regularization.png" alt="正则化"><figcaption>L2 越大，惩罚越强</figcaption></figure>
+    </div>
+  </div>
+</div></section>
+
+<!-- ============ 数据集验证 ============ -->
+<section id="datasets"><div class="wrap">
+  <div class="sec-tag">06 / Generalization</div>
+  <h2>多非线性数据集验证</h2>
+  <p class="lead">在三个经典的非线性可分数据集上训练，MLP 都能学出复杂的决策边界，验证了模型的表达能力。准确率均在 99% 以上。</p>
+  <figure>
+    <img src="assets/datasets.png" alt="三个数据集的决策边界">
+    <figcaption>图：Moons（月牙）、Circles（同心圆）、XOR（异或）三类数据的最终决策边界与准确率。</figcaption>
+  </figure>
+  <div class="card">
+    <table>
+      <tr><th>数据集</th><th>网络结构</th><th>优化器</th><th>最终准确率</th></tr>
+      <tr><td>Moons</td><td>2-12-12-1</td><td>Adam</td><td id="t-moons">—</td></tr>
+      <tr><td>Circles</td><td>2-12-12-1</td><td>Adam</td><td id="t-circles">—</td></tr>
+      <tr><td>XOR</td><td>2-12-12-1</td><td>Adam</td><td id="t-xor">—</td></tr>
+    </table>
+  </div>
+</div></section>
+
+<!-- ============ 代码结构 ============ -->
+<section id="code"><div class="wrap">
+  <div class="sec-tag">07 / Code</div>
+  <h2>代码结构与运行方式</h2>
+  <p class="lead">课程设计采用模块化结构，从零实现与框架对照分离，实验脚本统一导出可视化素材。</p>
+  <div class="card">
+    <pre><span class="c"># 项目结构</span>
+mlp_homework/
+├── datasets.py          <span class="c"># 三个 toy 数据集生成器（无 sklearn 依赖）</span>
+├── mlp_numpy.py         <span class="c"># 从零实现：前向/反向传播、三种优化器</span>
+├── mlp_torch.py         <span class="c"># PyTorch 对照：nn.Module + autograd</span>
+├── generate_results.py  <span class="c"># 主实验：跑全部实验，导出 PNG + JSON</span>
+├── index.html           <span class="c"># 本展示页（自包含，可直接用 Pages 托管）</span>
+└── assets/              <span class="c"># 可视化图片与数据</span></pre>
+    <pre><span class="c"># 运行环境与复现</span>
+pip install numpy matplotlib torch --index-url https://download.pytorch.org/whl/cpu
+python generate_results.py   <span class="c"># 重新生成所有图表</span></pre>
+  </div>
+  <div class="card">
+    <div class="chart-title">核心：手写反向传播（节选）</div>
+    <pre><span class="k">def</span> <span class="f">backward</span>(self, X, y, lr, optimizer=<span class="s">"sgd"</span>):
+    m = len(X)
+    dz = (self.A[-1] - y.reshape(-1,1)) / m   <span class="c"># 输出层梯度</span>
+    <span class="k">for</span> i <span class="k">in</span> reversed(<span class="f">range</span>(self.L)):
+        a_prev = X <span class="k">if</span> i == 0 <span class="k">else</span> self.A[i-1]
+        dW[i] = a_prev.T @ dz + (self.l2 / m) * self.W[i]
+        db[i] = np.sum(dz, axis=0, keepdims=True)
+        <span class="k">if</span> i &gt; 0:
+            da = dz @ self.W[i].T
+            dz = da * self._act_grad_on_z(self.Z[i-1])  <span class="c"># 链式法则往回传</span>
+    self._update_params(dW, db, lr, optimizer)  <span class="c"># SGD / Momentum / Adam</span></pre>
+  </div>
+</div></section>
+
+<!-- ============ 结论 ============ -->
+<section id="conclusion"><div class="wrap">
+  <div class="sec-tag">08 / Conclusion</div>
+  <h2>结论与收获</h2>
+  <div class="card">
+    <table>
+      <tr><th>实验结论</th><th>观察</th></tr>
+      <tr><td>手写实现正确</td><td>NumPy 与 PyTorch 的损失/准确率曲线高度一致，验证了反向传播与参数更新实现的正确性。</td></tr>
+      <tr><td>优化器差异显著</td><td>相同学习率下 Adam 收敛最快最稳，Momentum 次之，朴素 SGD 最慢。</td></tr>
+      <tr><td>学习率需适中</td><td>过小收敛缓慢，过大则在最优点附近震荡甚至发散。</td></tr>
+      <tr><td>ReLU 表现更优</td><td>在深层网络中 ReLU 缓解梯度消失，比 Sigmoid 收敛更快。</td></tr>
+      <tr><td>参数可被"看见"</td><td>决策边界演化与权重热力图直观展示了参数从随机到有序的学习过程。</td></tr>
+    </table>
+  </div>
+  <div class="note">🎓 通过本次课程设计，不仅掌握了 MLP 的数学原理，更体会到"框架帮你做了什么"——亲手实现一次反向传播，才能真正理解 autograd 背后发生的事。</div>
+</div></section>
+
+<footer><div class="wrap">
+  MLP 参数学习：从零实现与可视化 · 小小木 · 2026<br>
+  <span style="font-size:12px">纯 NumPy + PyTorch · 静态自包含页面 · 适合 GitHub Pages 托管</span>
+</div></footer>
+
+<script>
+/* ==== 数据（构建时内联注入）==== */
+const DATA = {"framework":{"numpy_loss":[[1,0.515822],[10,0.298439],[20,0.208093],[30,0.120633],[40,0.040162],[50,0.01811],[60,0.009407],[70,0.006709],[80,0.005138],[90,0.004249],[100,0.003648],[110,0.003212],[120,0.002862],[130,0.002576],[140,0.002334],[150,0.002128],[160,0.001949],[170,0.001792],[180,0.001652],[190,0.001528],[200,0.001415],[210,0.001314],[220,0.001223],[230,0.00114],[240,0.001064],[250,0.000995],[260,0.000931],[270,0.000871],[280,0.000815],[290,0.000763],[300,0.000716]],"torch_loss":[[1,0.629312],[10,0.281952],[20,0.215105],[30,0.15327],[40,0.07394],[50,0.031257],[60,0.017319],[70,0.011729],[80,0.008676],[90,0.006789],[100,0.005584],[110,0.004785],[120,0.004174],[130,0.003709],[140,0.003317],[150,0.003016],[160,0.002737],[170,0.002498],[180,0.00229],[190,0.002132],[200,0.001959],[210,0.001812],[220,0.001684],[230,0.00157],[240,0.001473],[250,0.001367],[260,0.001276],[270,0.001194],[280,0.001118],[290,0.001052],[300,0.000987]],"numpy_acc":[[1,0.803333],[10,0.88],[20,0.9],[30,0.946667],[40,0.993333],[50,0.996667],[60,1.0],[70,1.0],[80,1.0],[90,1.0],[100,1.0],[110,1.0],[120,1.0],[130,1.0],[140,1.0],[150,1.0],[160,1.0],[170,1.0],[180,1.0],[190,1.0],[200,1.0],[210,1.0],[220,1.0],[230,1.0],[240,1.0],[250,1.0],[260,1.0],[270,1.0],[280,1.0],[290,1.0],[300,1.0]],"torch_acc":[[1,0.793333],[10,0.886667],[20,0.903333],[30,0.94],[40,0.98],[50,0.993333],[60,0.993333],[70,0.996667],[80,1.0],[90,1.0],[100,1.0],[110,1.0],[120,1.0],[130,1.0],[140,1.0],[150,1.0],[160,1.0],[170,1.0],[180,1.0],[190,1.0],[200,1.0],[210,1.0],[220,1.0],[230,1.0],[240,1.0],[250,1.0],[260,1.0],[270,1.0],[280,1.0],[290,1.0],[300,1.0]]},"optimizers":{"sgd":[[1,0.561846],[10,0.535432],[20,0.511355],[30,0.490477],[40,0.47102],[50,0.456017],[60,0.443421],[70,0.432646],[80,0.423351],[90,0.415134],[100,0.407772],[110,0.401107],[120,0.395077],[130,0.389554],[140,0.384416],[150,0.379629],[160,0.375182],[170,0.370946],[180,0.36688],[190,0.363091],[200,0.359627],[210,0.356433],[220,0.353501],[230,0.350784],[240,0.348293],[250,0.345992],[260,0.343839],[270,0.341634],[280,0.339445],[290,0.337415],[300,0.335367]],"momentum":[[1,0.561846],[10,0.468314],[20,0.389633],[30,0.359373],[40,0.340903],[50,0.327865],[60,0.316679],[70,0.303429],[80,0.28707],[90,0.272397],[100,0.259679],[110,0.2467],[120,0.231888],[130,0.214927],[140,0.196804],[150,0.178081],[160,0.159796],[170,0.1424],[180,0.127061],[190,0.11415],[200,0.103637],[210,0.095235],[220,0.088665],[230,0.083561],[240,0.07937],[250,0.075935],[260,0.073124],[270,0.07074],[280,0.068137],[290,0.066083],[300,0.064204]],"adam":[[1,0.522591],[10,0.321126],[20,0.255675],[30,0.147053],[40,0.067034],[50,0.047473],[60,0.042729],[70,0.040169],[80,0.037905],[90,0.03556],[100,0.034701],[110,0.034179],[120,0.032513],[130,0.031617],[140,0.030244],[150,0.029985],[160,0.028364],[170,0.028712],[180,0.027541],[190,0.026853],[200,0.028629],[210,0.027127],[220,0.026178],[230,0.027186],[240,0.024827],[250,0.024542],[260,0.02405],[270,0.023794],[280,0.023589],[290,0.02366],[300,0.022885]]},"lr":{"0.005":[[1,0.559153],[10,0.514379],[20,0.468478],[30,0.430639],[40,0.397694],[50,0.369282],[60,0.346185],[70,0.325932],[80,0.304],[90,0.278747],[100,0.251686],[110,0.224763],[120,0.198864],[130,0.174987],[140,0.153177],[150,0.134054],[160,0.118289],[170,0.104927],[180,0.094869],[190,0.087348],[200,0.081893],[210,0.077806],[220,0.074625],[230,0.072002],[240,0.069895],[250,0.067767],[260,0.066326],[270,0.065075],[280,0.063897],[290,0.062857],[300,0.061936]],"0.02":[[1,0.543703],[10,0.407757],[20,0.336192],[30,0.275605],[40,0.213731],[50,0.141094],[60,0.09386],[70,0.07481],[80,0.067742],[90,0.064253],[100,0.061958],[110,0.060629],[120,0.058889],[130,0.058127],[140,0.057216],[150,0.056585],[160,0.055999],[170,0.055479],[180,0.055329],[190,0.055197],[200,0.054493],[210,0.053697],[220,0.052216],[230,0.051046],[240,0.050398],[250,0.049533],[260,0.048767],[270,0.048405],[280,0.047699],[290,0.047174],[300,0.046546]],"0.08":[[1,0.515383],[10,0.307632],[20,0.220133],[30,0.103469],[40,0.068239],[50,0.061044],[60,0.06493],[70,0.058921],[80,0.057055],[90,0.055727],[100,0.055649],[110,0.054161],[120,0.053325],[130,0.054469],[140,0.053533],[150,0.0515],[160,0.05107],[170,0.050674],[180,0.071709],[190,0.060615],[200,0.051766],[210,0.050246],[220,0.048458],[230,0.047143],[240,0.046786],[250,0.046746],[260,0.045839],[270,0.045633],[280,0.045256],[290,0.045645],[300,0.044702]],"0.4":[[1,0.714488],[10,0.32091],[20,0.18565],[30,0.072101],[40,0.06294],[50,0.052621],[60,0.049954],[70,0.049047],[80,0.048874],[90,0.047225],[100,0.04968],[110,0.048341],[120,0.150203],[130,0.070386],[140,0.062414],[150,0.05358],[160,0.055502],[170,0.048872],[180,0.046359],[190,0.039919],[200,0.037564],[210,0.038663],[220,0.039133],[230,0.037071],[240,0.038677],[250,0.052291],[260,0.048558],[270,0.052852],[280,0.054378],[290,0.04783],[300,0.040823]]},"activations":{"relu":[[1,0.531221],[10,0.342022],[20,0.268226],[30,0.139949],[40,0.05271],[50,0.04087],[60,0.038444],[70,0.03626],[80,0.036034],[90,0.032915],[100,0.031643],[110,0.030182],[120,0.028529],[130,0.030566],[140,0.030952],[150,0.030033],[160,0.025633],[170,0.02289],[180,0.022056],[190,0.019687],[200,0.018791],[210,0.019527],[220,0.018334],[230,0.019068],[240,0.019264],[250,0.016318],[260,0.015575],[270,0.015153],[280,0.014536],[290,0.016389],[300,0.014323]],"tanh":[[1,0.492439],[10,0.31664],[20,0.298159],[30,0.278936],[40,0.231875],[50,0.117908],[60,0.049271],[70,0.038117],[80,0.034975],[90,0.033311],[100,0.031971],[110,0.030656],[120,0.029277],[130,0.027968],[140,0.02675],[150,0.025614],[160,0.02457],[170,0.023613],[180,0.022787],[190,0.022003],[200,0.021235],[210,0.020451],[220,0.019662],[230,0.020809],[240,0.018283],[250,0.017647],[260,0.017143],[270,0.016588],[280,0.015898],[290,0.015443],[300,0.015728]],"sigmoid":[[1,0.677342],[10,0.502371],[20,0.335827],[30,0.305528],[40,0.302944],[50,0.301126],[60,0.297754],[70,0.296348],[80,0.294762],[90,0.2936],[100,0.292582],[110,0.29165],[120,0.290687],[130,0.289405],[140,0.287365],[150,0.283861],[160,0.277467],[170,0.263068],[180,0.223911],[190,0.141539],[200,0.079704],[210,0.052306],[220,0.044427],[230,0.04125],[240,0.039324],[250,0.037869],[260,0.036582],[270,0.03535],[280,0.034155],[290,0.033033],[300,0.031995]]},"boundary":{"snapshots":[0,1,10,50,200]},"datasets_acc":{"Moons":1.0,"Circles":0.997,"XOR":0.998},"regularization":{"0.0":[[1,0.642174],[10,0.492122],[20,0.316265],[30,0.263662],[40,0.224164],[50,0.200941],[60,0.184883],[70,0.176314],[80,0.168306],[90,0.159354],[100,0.151857],[110,0.141921],[120,0.132585],[130,0.124616],[140,0.118701],[150,0.114016],[160,0.106661],[170,0.106477],[180,0.097227],[190,0.105051],[200,0.099131],[210,0.090104],[220,0.08876],[230,0.086416],[240,0.08869],[250,0.086019],[260,0.087085],[270,0.088085],[280,0.084575],[290,0.08432],[300,0.080237]],"0.001":[[1,0.642727],[10,0.4934],[20,0.321903],[30,0.268047],[40,0.225634],[50,0.2015],[60,0.161635],[70,0.128232],[80,0.110554],[90,0.084092],[100,0.072879],[110,0.060116],[120,0.049757],[130,0.04245],[140,0.039752],[150,0.045222],[160,0.036716],[170,0.025266],[180,0.020226],[190,0.017112],[200,0.014979],[210,0.013645],[220,0.012372],[230,0.011469],[240,0.010778],[250,0.010092],[260,0.009586],[270,0.009146],[280,0.008813],[290,0.00849],[300,0.008234]],"0.01":[[1,0.64715],[10,0.498735],[20,0.324384],[30,0.271961],[40,0.233525],[50,0.217427],[60,0.202316],[70,0.192083],[80,0.182321],[90,0.173127],[100,0.161261],[110,0.147984],[120,0.124561],[130,0.123407],[140,0.103798],[150,0.089909],[160,0.079889],[170,0.073066],[180,0.067431],[190,0.066253],[200,0.06275],[210,0.057411],[220,0.060852],[230,0.052943],[240,0.051576],[250,0.050374],[260,0.048221],[270,0.047914],[280,0.046153],[290,0.047797],[300,0.044815]]}};
+
+/* ==== 填充统计数字 ==== */
+const acc = DATA.datasets_acc || {};
+const setPct = (id, v) => { const el=document.getElementById(id); if(el && v!=null) el.textContent=(v*100).toFixed(1)+'%'; };
+setPct('acc-moons', acc.Moons); setPct('acc-circles', acc.Circles); setPct('acc-xor', acc.XOR);
+setPct('t-moons', acc.Moons); setPct('t-circles', acc.Circles); setPct('t-xor', acc.XOR);
+
+/* ==== 图表通用配置 ==== */
+const PALETTE = {blue:'#2563eb', orange:'#e0603a', green:'#16a34a', purple:'#8b5cf6', sky:'#0ea5e9', amber:'#f59e0b', red:'#dc2626', slate:'#94a3b8'};
+function baseOptions(yLabel){
+  return {
+    responsive:true, maintainAspectRatio:false,
+    animation:false,
+    interaction:{mode:'index', intersect:false},
+    plugins:{
+      legend:{labels:{color:'#24292f', usePointStyle:true, pointStyle:'circle', boxWidth:8, padding:16, font:{size:12}}},
+      tooltip:{backgroundColor:'#1f2328', padding:10, titleFont:{size:12}, bodyFont:{size:12}}
+    },
+    scales:{
+      x:{type:'linear', title:{display:true,text:'epoch',color:'#57606a'}, ticks:{color:'#57606a'}, grid:{color:'#eef1f4'}},
+      y:{type:'linear', title:{display:true,text:yLabel,color:'#57606a'}, ticks:{color:'#57606a'}, grid:{color:'#eef1f4'}}
+    }
+  };
+}
+function toDataset(xy, label, color, dash){
+  return {label, data: xy.map(p=>({x:p[0], y:p[1]})), borderColor:color, backgroundColor:color,
+          borderDash:dash||[], borderWidth:2.2, pointRadius:0, pointHoverRadius:4, tension:0.25, fill:false};
+}
+function lineChart(canvasId, datasets, yLabel){
+  const el=document.getElementById(canvasId); if(!el) return;
+  new Chart(el,{type:'line', data:{datasets}, options:baseOptions(yLabel)});
+}
+
+/* ==== 各图表 ==== */
+if(typeof Chart !== 'undefined'){
+  const f = DATA.framework || {};
+  lineChart('fwLoss',[toDataset(f.numpy_loss,'NumPy (from scratch)',PALETTE.blue),
+                      toDataset(f.torch_loss,'PyTorch (autograd)',PALETTE.orange,[6,4])],'BCE loss');
+  lineChart('fwAcc',[toDataset(f.numpy_acc,'NumPy',PALETTE.blue),
+                     toDataset(f.torch_acc,'PyTorch',PALETTE.orange,[6,4])],'accuracy');
+
+  const o=DATA.optimizers||{};
+  lineChart('chOpt',[toDataset(o.sgd,'SGD',PALETTE.purple),toDataset(o.momentum,'Momentum',PALETTE.sky),
+                     toDataset(o.adam,'Adam',PALETTE.green)],'BCE loss');
+
+  const lr=DATA.lr||{};
+  lineChart('chLr',[toDataset(lr['0.005'],'lr=0.005',PALETTE.slate),toDataset(lr['0.02'],'lr=0.02',PALETTE.sky),
+                    toDataset(lr['0.08'],'lr=0.08',PALETTE.amber),toDataset(lr['0.4'],'lr=0.4',PALETTE.red)],'BCE loss');
+
+  const ac=DATA.activations||{};
+  lineChart('chAct',[toDataset(ac.relu,'ReLU',PALETTE.blue),toDataset(ac.tanh,'Tanh',PALETTE.green),
+                     toDataset(ac.sigmoid,'Sigmoid',PALETTE.orange)],'BCE loss');
+
+  const rg=DATA.regularization||{};
+  lineChart('chReg',[toDataset(rg['0.0'],'L2=0',PALETTE.red),toDataset(rg['0.001'],'L2=0.001',PALETTE.amber),
+                     toDataset(rg['0.01'],'L2=0.01',PALETTE.green)],'loss');
+}
+</script>
 </body>
 </html>
