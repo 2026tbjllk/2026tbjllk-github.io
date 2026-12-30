@@ -81,6 +81,7 @@
   .pipeline b{color:var(--muted);font-size:16px}
   footer{margin-top:50px;padding:30px 0 46px;text-align:center;color:var(--muted);font-size:13px;border-top:1px solid var(--border)}
 </style>
+<link rel="stylesheet" href="assets/interactive.css">
 </head>
 <body>
 
@@ -89,16 +90,17 @@
 <header class="hero"><div class="wrap">
   <span class="badge">机器学习课程设计 · 语音识别方向</span>
   <h1>元音识别：MLP 在语音特征上的应用</h1>
-  <p class="sub">用共振峰合成生成 /a e i o u/ 五个元音，提取 MFCC 声学特征，训练多层感知机完成五分类。从零实现与 PyTorch 对照，附带可试听的音频样例和完整可视化。</p>
+  <p class="sub">用共振峰合成生成 /a e i o u/ 五个元音，提取 MFCC 声学特征，训练多层感知机完成五分类。从零实现与 PyTorch 对照，附带可试听的样例、完整可视化，以及可上传或录音的在线实时识别。</p>
   <div class="meta">
     <span>◈ 任务：五分类元音识别</span>
     <span>◈ 特征：MFCC (26维)</span>
     <span>◈ 模型：MLP · NumPy + PyTorch</span>
-    <span>◈ 完全离线可复现</span>
+    <span>◈ 支持上传 / 录音实时测试</span>
   </div>
 </div></header>
 
 <nav class="toc"><div class="wrap">
+  <a href="#try">在线识别</a>
   <a href="#listen">试听元音</a>
   <a href="#overview">任务概述</a>
   <a href="#pipeline">技术流程</a>
@@ -108,6 +110,45 @@
   <a href="#code">代码结构</a>
   <a href="#conclusion">结论</a>
 </div></nav>
+
+<!-- 在线交互识别区 -->
+<section id="try" class="try-section"><div class="wrap">
+  <div class="sec-tag">LIVE / 在线识别</div>
+  <h2>上传或录制一段元音，立刻看模型判断</h2>
+  <p class="lead">训练好的 MLP 权重已内置在网页里，音频只在你浏览器本地计算 MFCC 并推理，不会上传到任何服务器。支持 wav / mp3 / m4a / ogg，建议发一个清晰的「啊 / 诶 / 衣 / 哦 / 乌」长音（0.3～2 秒）。</p>
+  <div class="try-card">
+    <div class="try-controls">
+      <div class="dropzone" id="dropzone">
+        <div class="dz-icon">🎤</div>
+        <div class="dz-title">拖入音频文件，或点击选择</div>
+        <div class="dz-sub">支持 wav / mp3 / m4a / ogg / webm · 本地处理</div>
+        <input type="file" id="file-input" accept="audio/*" hidden>
+      </div>
+      <div class="try-actions">
+        <button type="button" id="btn-record" class="try-btn primary">● 开始录音</button>
+        <button type="button" id="btn-random" class="try-btn ghost">🎲 随机试一个样例</button>
+        <div class="demo-chips" id="demo-chips"></div>
+      </div>
+    </div>
+    <div class="try-status" id="try-status">正在初始化…</div>
+    <div class="try-result" id="try-result" hidden>
+      <div class="result-main">
+        <div class="result-vowel" id="result-vowel">/a/</div>
+        <div class="result-meta">
+          <div class="result-label" id="result-label">置信度</div>
+          <div class="result-conf" id="result-conf">--</div>
+        </div>
+        <div class="result-audio"><audio id="result-audio" controls></audio></div>
+      </div>
+      <div class="prob-bars" id="prob-bars"></div>
+      <div class="viz-grid">
+        <div class="viz-box"><div class="viz-title">输入波形</div><canvas id="wave-canvas"></canvas></div>
+        <div class="viz-box"><div class="viz-title">MFCC 热力图（13 维 × 帧）</div><canvas id="mfcc-canvas"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <div class="note">🎧 模型是用共振峰合成语音训练的，对干净的单元音最准；真实人声、带口音或背景噪声、连续说话的识别率会下降，这是教学演示的性质。想更准，请单独发一个拉长的元音。</div>
+</div></section>
 
 <!-- 试听区 -->
 <section id="listen"><div class="wrap">
@@ -322,5 +363,7 @@ if(typeof Chart!=='undefined'){
     options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,max:1,title:{display:true,text:'recall'}},x:{grid:{display:false}}}}});
 }
 </script>
+<script src="assets/vowel-engine.js"></script>
+<script src="assets/interactive.js"></script>
 </body>
 </html>
