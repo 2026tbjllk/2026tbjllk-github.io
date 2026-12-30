@@ -88,6 +88,23 @@
       </div>
       <div class="project-grid">
 
+        <a href="asr/index.html" class="project-card card-asr">
+          <div class="card-glow"></div>
+          <div class="card-top">
+            <div class="card-icon">
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M12 21h4"/></svg>
+            </div>
+            <span class="card-label">语音 · 自然语言处理</span>
+          </div>
+          <h3>中文语音识别</h3>
+          <p>上传音频或对着麦克风说话，用浏览器本地运行的 Whisper 模型提取语音内容并转成中文文字，支持时间戳分句与导出 TXT / SRT 字幕。</p>
+          <div class="card-tags"><span>语音转文字</span><span>Whisper ONNX</span><span>本地推理</span></div>
+          <div class="card-foot">
+            <span class="card-link">打开项目 <span class="arrow">→</span></span>
+            <span class="card-path">/asr</span>
+          </div>
+        </a>
+
         <a href="mlp/index.html" class="project-card card-mlp">
           <div class="card-glow"></div>
           <div class="card-top">
@@ -114,8 +131,8 @@
             <span class="card-label">语音 · 模式识别</span>
           </div>
           <h3>元音识别系统</h3>
-          <p>把 MFCC 语音特征喂给自己写的 MLP，分辨不同的元音。可以听样本、看信号与特征图，还能看训练曲线和混淆矩阵。</p>
-          <div class="card-tags"><span>MFCC 特征</span><span>多分类</span><span>混淆矩阵</span></div>
+          <p>把 MFCC 语音特征喂给自己写的 MLP，分辨不同的元音。支持上传音频或麦克风录音实时测试，还能看信号与特征图、训练曲线和混淆矩阵。</p>
+          <div class="card-tags"><span>在线识别</span><span>MFCC 特征</span><span>多分类</span></div>
           <div class="card-foot">
             <span class="card-link">打开项目 <span class="arrow">→</span></span>
             <span class="card-path">/vowel</span>
