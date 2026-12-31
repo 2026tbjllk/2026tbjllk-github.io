@@ -96,9 +96,9 @@
             </div>
             <span class="card-label">语音 · 自然语言处理</span>
           </div>
-          <h3>中文语音识别</h3>
-          <p>上传音频或对着麦克风说话，用浏览器本地运行的 Whisper 模型提取语音内容并转成中文文字，支持时间戳分句与导出 TXT / SRT 字幕。</p>
-          <div class="card-tags"><span>语音转文字</span><span>Whisper ONNX</span><span>本地推理</span></div>
+          <h3>中文指令词 · MLP 识别</h3>
+          <p>提取 MFCC 52 维声学特征，喂给手写的多层感知机（52→64→32→5），实时分辨「你好 / 开始 / 停止 / 播放 / 暂停」五个中文指令词，还能看逐层激活与置信度。</p>
+          <div class="card-tags"><span>MFCC 特征</span><span>MLP 分类</span><span>网络可视化</span></div>
           <div class="card-foot">
             <span class="card-link">打开项目 <span class="arrow">→</span></span>
             <span class="card-path">/asr</span>
