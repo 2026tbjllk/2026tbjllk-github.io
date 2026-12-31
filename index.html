@@ -94,11 +94,11 @@
             <div class="card-icon">
               <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M12 21h4"/></svg>
             </div>
-            <span class="card-label">语音 · 自然语言处理</span>
+            <span class="card-label">声音识别 · 智能回应</span>
           </div>
-          <h3>中文指令词 · MLP 识别</h3>
-          <p>提取 MFCC 52 维声学特征，喂给手写的多层感知机（52→64→32→5），实时分辨「你好 / 开始 / 停止 / 播放 / 暂停」五个中文指令词，还能看逐层激活与置信度。</p>
-          <div class="card-tags"><span>MFCC 特征</span><span>MLP 分类</span><span>网络可视化</span></div>
+          <h3>声音识别与回应 · MLP</h3>
+          <p>提取 MFCC 与一阶差分共 78 维声学特征，用两级级联 MLP（音乐门控 78→16→2 + 声音分类 78→64→32→7）分辨五个中文指令词与真实「笑声 / 哭声 / 音乐」；听出笑声回一个冷笑话，听出哭声用温柔语气安慰，听出音乐原样复制输出，还能看逐层激活。</p>
+          <div class="card-tags"><span>MFCC 特征</span><span>声音回应</span><span>网络可视化</span></div>
           <div class="card-foot">
             <span class="card-link">打开项目 <span class="arrow">→</span></span>
             <span class="card-path">/asr</span>

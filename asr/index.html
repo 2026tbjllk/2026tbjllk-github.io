@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>中文指令词 · MLP 神经网络识别</title>
+  <title>声音识别与回应 · MLP 神经网络</title>
   <link rel="stylesheet" href="mlp-style.css">
 </head>
 <body>
@@ -21,13 +21,13 @@
 
 <header class="hero">
   <div class="wrap">
-    <span class="badge">语音信号处理 · 多层感知机</span>
-    <h1>中文指令词 <span class="grad">MLP 识别</span></h1>
-    <p class="sub">从音频波形出发，用 MFCC 提取 52 维声学特征，喂给手写的多层感知机（52 → 64 → 32 → 5），实时分辨「你好 / 开始 / 停止 / 播放 / 暂停」五个中文指令词。纯前端推理，无需下载模型、无需联网、无需服务器。</p>
+    <span class="badge">声音事件识别 · 多层感知机 · 智能回应</span>
+    <h1>听懂声音，<span class="grad">作出回应</span></h1>
+    <p class="sub">从音频波形出发，用 MFCC 提取 78 维声学特征，喂给两级级联的多层感知机（音乐门控 78 → 8 → 2 + 声音分类 78 → 64 → 32 → 7），分辨「你好 / 开始 / 停止 / 播放 / 暂停」五个中文指令词，以及真实世界中的「笑声 / 哭声 / 音乐」。听出笑声就回你一个冷笑话，听出哭声就用温柔的语气安慰你，听出音乐就把这段音频原样复制输出——全部在浏览器本地推理，无需联网、无需服务器。</p>
     <div class="hero-meta">
-      <span id="meta-acc">◈ 训练准确率：100%</span>
-      <span id="meta-test">◈ 未见音色测试：97.5%</span>
-      <span>◈ 特征：MFCC 52 维（含时序）</span>
+      <span id="meta-acc">◈ 训练准确率：—</span>
+      <span id="meta-test">◈ 留出集测试：—</span>
+      <span>◈ 特征：MFCC 78 维（含时序）</span>
       <span>◈ 模型：MLP · 纯 NumPy 训练 + JS 推理</span>
     </div>
   </div>
@@ -56,7 +56,7 @@
     <div class="workbench">
       <div class="panel">
         <div class="mini-title">输入音频</div>
-        <p class="hint">说一个清晰的中文指令词（约 0.5–1.5 秒），或上传对应音频。长音频会自动裁静音并滑动窗口搜索最可能的一段。</p>
+        <p class="hint">清晰说一个中文指令词、笑一声、哭一声，或直接上传任意音乐（约 0.5–2 秒即可识别）。长音频会自动裁静音并滑动窗口搜索最可能的一段。</p>
 
         <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="选择音频文件">
           <div class="dz-icon">◉</div>
@@ -75,6 +75,10 @@
           <div class="demo-chips" id="demo-chips"></div>
         </div>
 
+        <div class="reply-actions">
+          <label class="auto-toggle"><input type="checkbox" id="auto-reply" checked> 识别后自动播放回应音效</label>
+        </div>
+
         <div class="status" id="status">等待输入…</div>
       </div>
 
@@ -82,19 +86,33 @@
         <div class="mini-title">识别结果</div>
         <div class="result-empty" id="result-empty">
           <div class="empty-ic">◈</div>
-          <p>上传音频、录音或点一个样例，<br>这里会显示预测指令词、置信度与 MFCC 特征。</p>
+          <p>上传音频、录音或点一个样例，<br>这里会显示识别结果、回应内容、置信度与 MFCC 特征。</p>
         </div>
 
         <div class="result-body" id="result-body" hidden>
           <div class="pred-head">
             <div>
-              <div class="pred-label">预测指令词</div>
+              <div class="pred-label">识别到的声音</div>
               <div class="pred-word" id="result-command">—</div>
             </div>
             <div class="pred-conf"><span id="result-conf">0%</span><small>置信度</small></div>
           </div>
 
           <div class="prob-bars" id="prob-bars"></div>
+
+          <div class="reply-box" id="reply-box" hidden>
+            <div class="reply-head">
+              <span class="reply-tag" id="reply-tag">◈ 系统的回应</span>
+              <span class="reply-note" id="reply-note"></span>
+            </div>
+            <div class="reply-text" id="reply-text">—</div>
+            <div class="reply-actions">
+              <button type="button" class="reply-btn" id="btn-reply-play">▶ 朗读回应</button>
+              <button type="button" class="reply-btn" id="btn-reply-download" hidden>⬇ 下载复制的音频</button>
+              <span class="reply-note" id="reply-audio-note"></span>
+            </div>
+            <audio class="reply-audio" id="reply-audio" controls preload="none" hidden></audio>
+          </div>
 
           <div class="viz-block">
             <div class="viz-title">输入波形</div>
@@ -139,15 +157,17 @@
           <p class="hint">等待识别后展示各层神经元的激活分布。</p>
         </div>
         <div class="feature-note">
-          <h4>52 维特征怎么来？</h4>
-          <p>13 维 MFCC 逐帧计算后，拼成 4 组：</p>
+          <h4>78 维特征怎么来？</h4>
+          <p>13 维 MFCC 逐帧计算后，拼成 4 组；再对 MFCC 求一阶差分（delta），拼成 2 组：</p>
           <ul>
             <li><b>0–12</b>　全局时间均值（整体音色）</li>
             <li><b>13–25</b>　全局标准差（动态变化）</li>
             <li><b>26–38</b>　前半段均值（第一个音节）</li>
             <li><b>39–51</b>　后半段均值（第二个音节）</li>
+            <li><b>52–64</b>　delta MFCC 均值（频谱变化速率）</li>
+            <li><b>65–77</b>　delta MFCC 标准差（起伏剧烈程度）</li>
           </ul>
-          <p>后两组保留了音节先后顺序，让「开始」与「你好」这类整体频谱相近的词也能分开。</p>
+          <p>后半段均值保留音节顺序，delta 差分捕捉「笑」的断续爆发、「哭」的持续拖音与「音乐」的稳定谐波结构，两者配合显著提升跨录音泛化能力。</p>
         </div>
       </div>
     </div>
@@ -158,14 +178,14 @@
     <div class="sec-head">
       <div>
         <div class="kicker">03 / PIPELINE</div>
-        <h2>从波形到指令词</h2>
+        <h2>从波形到声音回应</h2>
       </div>
     </div>
     <div class="flow-grid">
       <div class="flow-card"><span class="flow-no">01</span><h4>解码与重采样</h4><p>浏览器用 Web Audio 把任意格式的音频解码为单声道 16 kHz，再裁掉首尾静音、前后补 40 ms。</p></div>
       <div class="flow-card"><span class="flow-no">02</span><h4>MFCC 提取</h4><p>预加重 0.97 → 25 ms 分帧 / 10 ms 帧移 → 汉明窗 → 400 点 DFT → 26 个 Mel 三角滤波器 → log → DCT-II(ortho) 取 13 维。</p></div>
-      <div class="flow-card"><span class="flow-no">03</span><h4>52 维统计特征</h4><p>全局均值 + 全局标准差 + 前半段均值 + 后半段均值，把变长音频压成定长向量，同时保留音节顺序。</p></div>
-      <div class="flow-card"><span class="flow-no">04</span><h4>MLP 前向分类</h4><p>52 → 64 → 32 → 5，隐藏层 ReLU，输出层 Softmax，给出五个指令词各自的概率与最高置信度。</p></div>
+      <div class="flow-card"><span class="flow-no">03</span><h4>78 维统计特征</h4><p>全局均值/标准差 + 前半/后半段均值 + 一阶差分(delta)均值/标准差，把变长音频压成定长向量，同时保留时序与动态变化。</p></div>
+      <div class="flow-card"><span class="flow-no">04</span><h4>两级级联与回应</h4><p>第一级 78 → 8 → 2 先判断是不是音乐，第二级 78 → 64 → 32 → 7 细分其余七类，两者相乘得八类概率；命中笑声回冷笑话，哭声温柔安慰，音乐则原样复制输出。</p></div>
     </div>
   </section>
 
@@ -180,19 +200,20 @@
     <div class="info-grid">
       <div class="panel">
         <div class="mini-title">训练数据怎么来的</div>
-        <p>用 6 个不同音色（男女声、普通话与东北口音）的中文语音合成引擎生成 5 个指令词，共 30 条基础音频；再对每条做变速（0.86×–1.24×）、响度扰动、加噪与起点微移，扩充到 240 条。</p>
-        <p>刻意留出一个<b>未见过的音色</b>作为测试集，用来衡量模型换人说话时的泛化能力，而不是只背训练集。</p>
+        <p><b>指令词</b>：用 6 个不同音色（男女声、普通话与东北口音）的中文语音合成生成 5 个词，共 30 条基础音频，留出 1 个未见音色做测试，再做变速（0.86×–1.24×）、响度扰动、加噪与起点微移扩充。</p>
+        <p><b>笑声 / 哭声</b>：来自 <a class="inline-link" href="https://github.com/karoldvl/ESC-50" target="_blank" rel="noopener">ESC-50 环境声音数据集</a>（Piczak 2015，音频源自 Freesound.org，CC BY-NC）中的 <code>laughing</code> 与 <code>crying_baby</code> 两类真实录音，各 40 条；按官方 fold 划分，fold 5 作留出测试，训练片段切成 1.2 秒窗口并做增强。</p>
+        <p><b>音乐</b>：来自 Wikimedia Commons 的公共领域真实乐曲（钢琴、吉他、小提琴、爵士、民谣、管弦乐等），按<b>文件级留出</b>——留出若干整首曲目不参与训练，专门检验「没听过的歌」能不能被认出来。</p>
       </div>
       <div class="panel">
         <div class="mini-title">模型参数</div>
         <table class="kv">
-          <tr><td>输入维度</td><td>52（MFCC 时序统计）</td></tr>
-          <tr><td>网络结构</td><td>52 → 64 → 32 → 5</td></tr>
-          <tr><td>激活 / 优化器</td><td>ReLU + Softmax / Adam</td></tr>
-          <tr><td>学习率 / 轮数</td><td>0.003 / 400 epochs</td></tr>
-          <tr><td>训练 / 测试样本</td><td>200 / 40（跨音色）</td></tr>
-          <tr><td>准确率</td><td id="kv-acc">训练 100% · 未见音色 97.5%</td></tr>
-          <tr><td>模型体积</td><td id="kv-size">约 113 KB</td></tr>
+          <tr><td>输入维度</td><td>78（MFCC + delta 时序统计）</td></tr>
+          <tr><td>网络结构</td><td>级联：78 → 8 → 2（音乐门控）+ 78 → 64 → 32 → 7（声音分类）</td></tr>
+          <tr><td>激活 / 优化器</td><td>ReLU + Softmax / Adam（L2 = 0.003）</td></tr>
+          <tr><td>学习率 / 轮数</td><td>0.003 / 门控 400 + 分类 450 epochs</td></tr>
+          <tr><td>训练 / 测试样本</td><td id="kv-count">—</td></tr>
+          <tr><td>准确率</td><td id="kv-acc">—</td></tr>
+          <tr><td>模型体积</td><td id="kv-size">—</td></tr>
         </table>
       </div>
     </div>
@@ -203,20 +224,20 @@
     <div class="sec-head">
       <div>
         <div class="kicker">05 / NOTE</div>
-        <h2>与 Whisper 语音转文字的区别</h2>
+        <h2>能力边界与回应规则</h2>
       </div>
     </div>
     <div class="panel note-panel">
-      <p>这个页面是<b>固定词表的 MLP 分类演示</b>：只能分辨预设的 5 个指令词，不会把任意一句话转写成文字。MLP 没有时序建模能力，也不具备语言模型，所以做不了通用 ASR——那是 Whisper / Conformer 等序列模型的工作。</p>
-      <p>它的价值在于<b>每一步都看得见、算得清</b>：从 MFCC 到 52 维特征、从隐藏层激活到输出概率，全在浏览器本地完成，模型只有百余 KB，秒开且完全可复现。</p>
-      <p class="tip">实测提示：安静环境下清晰地说单个指令词效果最好；带口音、背景噪声或连续长句时准确率会下降。点上面的样例按钮可以先听合成语音的发音方式。</p>
+      <p>这个页面是<b>固定 8 类的 MLP 声音分类 + 规则回应</b>：听出「笑声」随机回一个冷笑话（可用轻快语气朗读），听出「哭声」用温柔语气安慰你，听出「音乐」则把上传的这段音频<b>原样复制输出</b>（可回放、可下载）；识别到 5 个指令词则给出对应文字回应。它<b>不会把任意一句话转写成文字</b>——MLP 没有时序建模与语言模型能力，通用语音转文字是 Whisper / Conformer 等序列模型的工作。</p>
+      <p>它的价值在于<b>每一步都看得见、算得清</b>：从 MFCC 到 78 维特征、从隐藏层激活到输出概率，再到回应触发，全在浏览器本地完成，模型只有百余 KB，秒开且完全可复现；语音朗读使用浏览器内置语音合成，音频不会上传到任何服务器。</p>
+      <p class="tip">实测提示：安静环境下清晰的单个指令词、短促笑声或哭声效果最好；带口音、背景噪声、连续长句或成人哭声（训练集为婴儿哭声）时准确率会下降。点上面的样例按钮可以先听各类别的典型音频。</p>
       <p><a href="../vowel/index.html" class="inline-link">→ 想看更基础的 5 类元音识别？点这里</a></p>
     </div>
   </section>
 
 </main>
 
-<footer class="wrap">康能能 · AI 实验室 · MFCC + MLP 中文指令词识别 · <a href="../index.html">返回主页</a></footer>
+<footer class="wrap">康能能 · AI 实验室 · MFCC + MLP 声音识别与回应 · 素材来自 ESC-50 (CC BY-NC) 与 Wikimedia Commons (公共领域) · <a href="../index.html">返回主页</a></footer>
 
 <script src="assets/command-engine.js"></script>
 <script src="mlp-app.js"></script>

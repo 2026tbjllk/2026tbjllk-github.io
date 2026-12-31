@@ -1,11 +1,12 @@
 /*
- * 中文指令词 MLP 识别引擎（浏览器端纯 JS）
+ * 声音识别与回应 MLP 引擎（浏览器端纯 JS）
  * ========================================
- * 与 train_commands.py 完全一致：
+ * 与 train_respond.py 完全一致：
  *   预加重 -> 分帧(25ms/10ms) -> 汉明窗(2πn/N) -> 400点DFT功率谱
  *   -> 26个Mel三角滤波器 -> log -> DCT-II(ortho) 取13维
- *   -> 52维特征[全局均值13 + 全局标准差13 + 前半均值13 + 后半均值13]
- *   -> MLP(52-64-32-5, ReLU/Softmax)
+ *   -> 78维特征[全局均值13 + 全局标准差13 + 前半均值13 + 后半均值13 + delta均值13 + delta标准差13]
+ *   -> 两级级联 MLP：第一级 78-32-2 判断音乐/非音乐，第二级 78-64-32-7 细分 7 类
+ *   -> 最终概率 = 第二级 × (1 - 音乐概率)，音乐类概率 = 音乐门控概率
  * 同时输出逐层激活供网络结构可视化。无后端、无外部依赖。
  */
 (function (root) {
@@ -168,13 +169,33 @@
     return mfcc;
   }
 
-  /** 52 维特征：全局均值 + 全局标准差 + 前半均值 + 后半均值 */
+  /** 一阶差分 delta MFCC（K=2，边界 clip），与 Python delta_mfcc 一致 */
+  function deltaMfcc(frames, K) {
+    var n = frames.length, dim = frames[0].length;
+    K = K || 2;
+    var den = 0;
+    for (var k = 1; k <= K; k++) den += 2 * k * k;
+    var out = [];
+    for (var t = 0; t < n; t++) {
+      var row = new Float64Array(dim);
+      for (var kk = 1; kk <= K; kk++) {
+        var hi = frames[Math.min(n - 1, t + kk)];
+        var lo = frames[Math.max(0, t - kk)];
+        for (var d = 0; d < dim; d++) row[d] += kk * (hi[d] - lo[d]);
+      }
+      for (var q = 0; q < dim; q++) row[q] /= den;
+      out.push(row);
+    }
+    return out;
+  }
+
+  /** 78 维特征：4 组 MFCC 统计 + 2 组 delta 统计 */
   function extractFeature(signal, params) {
     var frames = extractMfccFrames(signal, params);
     var n = frames.length;
     var dim = params.n_mfcc;
     var mid = Math.max(1, Math.floor(n / 2));
-    var feat = new Float64Array(dim * 4);
+    var feat = new Float64Array(dim * 6);
     for (var d = 0; d < dim; d++) {
       var mean = 0, head = 0, tail = 0;
       for (var i = 0; i < n; i++) {
@@ -195,14 +216,41 @@
       feat[dim * 2 + d] = head;
       feat[dim * 3 + d] = tail;
     }
+    var deltas = deltaMfcc(frames, 2);
+    for (var dd = 0; dd < dim; dd++) {
+      var dm = 0;
+      for (var ii = 0; ii < n; ii++) dm += deltas[ii][dd];
+      dm /= n;
+      var dv = 0;
+      for (var jj = 0; jj < n; jj++) {
+        var df = deltas[jj][dd] - dm;
+        dv += df * df;
+      }
+      feat[dim * 4 + dd] = dm;
+      feat[dim * 5 + dd] = Math.sqrt(dv / n);
+    }
     return feat;
   }
 
-  /** MLP 前向，返回逐层激活（含 Softmax 输出） */
+  /** MLP 前向，返回逐层激活（含 Softmax 输出）；自动识别两级级联模型 */
   function forwardActivations(feature, model) {
+    if (model && model.stages && model.stages.length === 2) {
+      var gate = model.stages[0];
+      var voice = model.stages[1];
+      var gateOut = forwardActivations(feature, gate).slice(-1)[0].values;
+      var pMusic = gateOut[1];
+      var mainActs = forwardActivations(feature, voice);
+      var p7 = mainActs[mainActs.length - 1].values;
+      var combined = [];
+      for (var c = 0; c < p7.length; c++) combined.push(p7[c] * (1 - pMusic));
+      combined.push(pMusic);
+      mainActs[mainActs.length - 1] = { name: "输出层 · Softmax（8 类 · 含音乐门控）", values: combined };
+      mainActs.musicGate = pMusic;
+      return mainActs;
+    }
     var a = Array.from(feature);
     var layers = model.weights;
-    var acts = [{ name: "输入层 · 52 维 MFCC 特征", values: a }];
+    var acts = [{ name: "输入层 · " + a.length + " 维 MFCC 特征", values: a }];
     for (var i = 0; i < layers.length; i++) {
       var W = layers[i].W, b = layers[i].b;
       var outDim = W[0].length;
@@ -281,6 +329,7 @@
     melToHz: melToHz,
     resample: resample,
     trimSilence: trimSilence,
+    deltaMfcc: deltaMfcc,
     extractMfccFrames: extractMfccFrames,
     extractFeature: extractFeature,
     forwardActivations: forwardActivations,

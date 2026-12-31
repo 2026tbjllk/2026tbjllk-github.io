@@ -1,6 +1,7 @@
 /*
- * 中文指令词 MLP 识别 · 页面交互与可视化
+ * 声音识别与回应 MLP · 页面交互与可视化
  * 纯前端：加载 assets/model.json，用 CommandEngine 做 MFCC + MLP 推理
+ * 识别到笑声/哭声等类别后，按 model.replies 触发文字与音效回应
  */
 (function () {
   "use strict";
@@ -15,11 +16,12 @@
   var recStart = 0;
 
   var el = {};
-  ["model-pill", "meta-acc", "meta-test", "kv-acc", "kv-size", "status",
+  ["model-pill", "meta-acc", "meta-test", "kv-acc", "kv-size", "kv-count", "status",
    "dropzone", "file-input", "btn-record", "rec-timer", "demo-chips",
    "result-empty", "result-body", "result-command", "result-conf", "prob-bars",
    "wave-canvas", "mfcc-canvas", "net-canvas", "result-audio", "window-note",
-   "layer-stats"].forEach(function (id) {
+   "layer-stats", "reply-box", "reply-tag", "reply-text", "reply-note", "reply-audio",
+   "reply-audio-note", "btn-reply-play", "btn-reply-download", "auto-reply"].forEach(function (id) {
     el[id.replace(/-([a-z])/g, function (_, c) { return c.toUpperCase(); })] = document.getElementById(id);
   });
 
@@ -31,7 +33,9 @@
   function getCtx() {
     if (!audioCtx) {
       var AC = window.AudioContext || window.webkitAudioContext;
-      audioCtx = new AC();
+      // 直接从 16kHz 解码，与训练端 PyAV 的 16kHz 重采样保持一致，避免二次插值误差
+      try { audioCtx = new AC({ sampleRate: 16000 }); }
+      catch (e) { audioCtx = new AC(); }
     }
     if (audioCtx.state === "suspended") audioCtx.resume();
     return audioCtx;
@@ -240,12 +244,146 @@
     el.probBars.innerHTML = html;
   }
 
-  function renderResult(res, blob) {
+  var currentReply = null;
+  var currentReplyBlob = null;
+  var replyUrl = null;
+  var inputName = "audio";
+  var lastJoke = -1, lastComfort = -1;
+
+  function pickIndex(len, remember) {
+    if (len <= 1) return 0;
+    var i = Math.floor(Math.random() * len);
+    if (i === remember) i = (i + 1) % len;
+    return i;
+  }
+
+  function getReply(command) {
+    var raw = (model.replies || {})[command];
+    if (!raw) return { mode: "text", text: "已识别到「" + command + "」", tone: "normal" };
+    if (raw.mode === "joke") {
+      var jokes = raw.jokes || [raw.text || "哈哈哈，被你逗笑了～"];
+      lastJoke = pickIndex(jokes.length, lastJoke);
+      return { mode: "joke", text: jokes[lastJoke], tone: "cheerful", tag: "◈ 回你一个冷笑话" };
+    }
+    if (raw.mode === "comfort") {
+      var texts = raw.texts || [raw.text || "别难过，我陪着你。"];
+      lastComfort = pickIndex(texts.length, lastComfort);
+      return { mode: "comfort", text: texts[lastComfort], tone: "gentle", tag: "◈ 温柔安慰" };
+    }
+    return raw;
+  }
+
+  function pickVoice(gentle) {
+    if (!("speechSynthesis" in window)) return null;
+    var vs = window.speechSynthesis.getVoices() || [];
+    var zh = vs.filter(function (v) { return /zh|cmn/i.test(v.lang || ""); });
+    if (!zh.length) return null;
+    if (gentle) {
+      for (var i = 0; i < zh.length; i++) {
+        if (/Xiaoxiao|Xiaoyi|Tingting|Mei|Female|女|Huihui|Yaoyao/i.test(zh[i].name || "")) return zh[i];
+      }
+    }
+    return zh[0];
+  }
+
+  function speakTTS(text, tone) {
+    if (!("speechSynthesis" in window) || !text) return false;
+    try {
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = "zh-CN";
+      var v = pickVoice(tone === "gentle");
+      if (v) u.voice = v;
+      if (tone === "gentle") { u.rate = 0.82; u.pitch = 0.9; u.volume = 0.9; }
+      else if (tone === "cheerful") { u.rate = 1.06; u.pitch = 1.12; }
+      else { u.rate = 1.0; u.pitch = 1.0; }
+      window.speechSynthesis.speak(u);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function playReply(reply, blob) {
+    if (!reply) return;
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    try { el.replyAudio.pause(); } catch (e) {}
+    if (reply.mode === "copy") {
+      if (blob) {
+        el.replyAudio.play().catch(function () {});
+      }
+    } else if (reply.audio) {
+      var a = new Audio("assets/audio/" + reply.audio);
+      var p = a.play();
+      if (p && p.catch) p.catch(function () {});
+    } else if (reply.text) {
+      if (!speakTTS(reply.text, reply.tone)) {
+        setStatus("当前浏览器不支持语音朗读，可直接查看回应文字。", "ok");
+      }
+    }
+  }
+
+  function setReplyAudio(blob, filename) {
+    if (replyUrl) URL.revokeObjectURL(replyUrl);
+    replyUrl = null;
+    currentReplyBlob = blob;
+    if (!blob) {
+      el.replyAudio.hidden = true;
+      el.replyAudio.removeAttribute("src");
+      el.btnReplyDownload.hidden = true;
+      return;
+    }
+    replyUrl = URL.createObjectURL(blob);
+    el.replyAudio.src = replyUrl;
+    el.replyAudio.hidden = false;
+    el.btnReplyDownload.hidden = false;
+    var safe = (filename || "audio").replace(/[\\/:*?"<>|]/g, "_");
+    el.btnReplyDownload.setAttribute("download", "复制输出_" + safe);
+  }
+
+  function renderReply(res, blob, autoPlay) {
+    currentReply = getReply(res.command);
+    el.replyBox.hidden = false;
+    el.replyBox.className = "reply-box" +
+      (res.command === "笑声" ? " laugh" : res.command === "哭声" ? " cry" :
+       res.command === "音乐" ? " music" : "");
+    el.replyTag.textContent = currentReply.tag || "◈ 系统的回应";
+    el.replyText.textContent = currentReply.text;
+
+    if (currentReply.mode === "copy") {
+      setReplyAudio(blob, inputName);
+      el.replyNote.textContent = res.confidence < 0.5 ? "置信度较低，仅供参考" : "原样复制输出";
+      el.replyAudioNote.textContent = "输入音频已完整复制，可直接回放或下载";
+      el.btnReplyPlay.textContent = "▶ 重新播放这段音频";
+      el.btnReplyPlay.hidden = true;
+    } else {
+      setReplyAudio(null);
+      el.replyNote.textContent = res.confidence < 0.5 ? "置信度较低，仅供参考" : "";
+      el.btnReplyPlay.hidden = false;
+      if (currentReply.mode === "joke") {
+        el.replyAudioNote.textContent = "冷笑话库随机抽取 · 自动用轻快语气朗读";
+        el.btnReplyPlay.textContent = "🔊 再讲一个冷笑话";
+      } else if (currentReply.mode === "comfort") {
+        el.replyAudioNote.textContent = "温柔语气朗读（浏览器本地语音合成）";
+        el.btnReplyPlay.textContent = "🔊 再安慰我一次";
+      } else if (currentReply.audio) {
+        el.replyAudioNote.textContent = "回应音效：" + res.command + "真实录音";
+        el.btnReplyPlay.textContent = "▶ 播放回应音效";
+      } else {
+        el.replyAudioNote.textContent = "文字回应（点击按钮可用浏览器语音朗读）";
+        el.btnReplyPlay.textContent = "▶ 朗读回应";
+      }
+    }
+    if (autoPlay && el.autoReply.checked) playReply(currentReply, blob);
+  }
+
+  function renderResult(res, blob, autoPlay) {
     el.resultEmpty.hidden = true;
     el.resultBody.hidden = false;
     el.resultCommand.textContent = res.command;
     el.resultConf.textContent = (res.confidence * 100).toFixed(2) + "%";
     renderProbBars(res.probs, res.index);
+    renderReply(res, blob, autoPlay);
     drawWave(res.usedSegment, el.waveCanvas);
     drawMfcc(res.mfccFrames, el.mfccCanvas);
     drawNetwork(res.activations, model.classes, res.probs, el.netCanvas);
@@ -254,17 +392,19 @@
     if (blob) setAudioSource(blob);
   }
 
-  async function handleAudioBlob(blob, label) {
-    if (!model) return;
+  async function handleAudioBlob(blob, label, autoPlay) {
+    if (!model) return null;
     try {
       setStatus("正在提取 MFCC 并运行 MLP 前向传播…", "busy");
       var decoded = await decodeBlob(blob);
       var res = E.predict(decoded.signal, decoded.sr, model);
-      renderResult(res, blob);
+      renderResult(res, blob, autoPlay !== false);
       setStatus("识别完成：「" + res.command + "」，置信度 " + (res.confidence * 100).toFixed(2) +
         "%（" + label + "，时长 " + (decoded.signal.length / decoded.sr).toFixed(2) + "s）", "ok");
+      return res;
     } catch (err) {
       setStatus("识别失败：" + (err && err.message ? err.message : String(err)), "err");
+      return null;
     }
   }
 
@@ -274,8 +414,12 @@
       var r = await fetch("assets/audio/" + model.demos[word]);
       if (!r.ok) throw new Error("样例音频不存在");
       var blob = await r.blob();
-      await handleAudioBlob(blob, "合成样例");
-      el.resultAudio.play().catch(function () {});
+      inputName = word + "_样例.wav";
+      var res = await handleAudioBlob(blob, "典型样例", true);
+      // 指令词样例先播输入；笑声/哭声/音乐由回应卡片自动播报或复制输出
+      if (res && currentReply && currentReply.mode === "text") {
+        el.resultAudio.play().catch(function () {});
+      }
     } catch (err) {
       setStatus("样例加载失败：" + err.message, "err");
     }
@@ -312,7 +456,8 @@
     recStart = Date.now();
     el.btnRecord.textContent = "■ 停止录音";
     el.btnRecord.classList.add("recording");
-    setStatus("录音中…请清晰地说出一个指令词（你好 / 开始 / 停止 / 播放 / 暂停）", "busy");
+    inputName = "录音.wav";
+    setStatus("录音中…请清晰说一个指令词、笑一声、哭一声，或哼一段音乐（最多 8 秒）", "busy");
     recTimer = setInterval(function () {
       var s = (Date.now() - recStart) / 1000;
       el.recTimer.textContent = s.toFixed(1) + "s / 8s";
@@ -333,7 +478,7 @@
     });
     el.fileInput.addEventListener("change", function (e) {
       var f = e.target.files && e.target.files[0];
-      if (f) handleAudioBlob(f, f.name);
+      if (f) { inputName = f.name; handleAudioBlob(f, f.name); }
       e.target.value = "";
     });
     ["dragenter", "dragover"].forEach(function (ev) {
@@ -348,11 +493,26 @@
     });
     el.dropzone.addEventListener("drop", function (e) {
       var f = e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f) handleAudioBlob(f, f.name);
+      if (f) { inputName = f.name; handleAudioBlob(f, f.name); }
     });
     el.btnRecord.addEventListener("click", function () {
       if (recorder && recorder.state === "recording") stopRecord();
       else startRecord();
+    });
+    el.btnReplyPlay.addEventListener("click", function () {
+      if (currentReply && currentReply.mode === "joke") currentReply = getReply("笑声");
+      else if (currentReply && currentReply.mode === "comfort") currentReply = getReply("哭声");
+      el.replyText.textContent = currentReply ? currentReply.text : "";
+      playReply(currentReply, currentReplyBlob);
+    });
+    el.btnReplyDownload.addEventListener("click", function () {
+      if (!currentReplyBlob || !replyUrl) return;
+      var a = document.createElement("a");
+      a.href = replyUrl;
+      a.download = "复制输出_" + (inputName || "audio").replace(/[\\/:*?"<>|]/g, "_");
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
     });
   }
 
@@ -366,10 +526,11 @@
       el.modelPill.textContent = "模型已就绪 · " + model.arch.join("→");
       el.modelPill.className = "pill ready";
       el.metaAcc.textContent = "◈ 训练准确率：" + (m.train_acc * 100).toFixed(1) + "%";
-      el.metaTest.textContent = "◈ 未见音色测试：" + (m.test_acc * 100).toFixed(1) + "%";
-      el.kvAcc.textContent = "训练 " + (m.train_acc * 100).toFixed(1) + "% · 未见音色 " + (m.test_acc * 100).toFixed(1) + "%";
+      el.metaTest.textContent = "◈ 留出集测试：" + (m.test_acc * 100).toFixed(1) + "%";
+      el.kvCount.textContent = (m.n_train || "—") + " / " + (m.n_test || "—") + "（跨音色 + 跨录音）";
+      el.kvAcc.textContent = "训练 " + (m.train_acc * 100).toFixed(1) + "% · 留出集 " + (m.test_acc * 100).toFixed(1) + "%";
       el.kvSize.textContent = "约 " + Math.round(JSON.stringify(model).length / 1024) + " KB";
-      setStatus("模型已就绪（52 → 64 → 32 → 5）。上传音频、录音或点样例开始识别。", "ok");
+      setStatus("模型已就绪（" + model.arch.join(" → ") + "）。笑一声回冷笑话、哭一声温柔安慰、上传音乐则原样复制输出。", "ok");
 
       // 样例按钮
       el.demoChips.innerHTML = model.classes.map(function (w, i) {
@@ -382,8 +543,8 @@
         loadDemo(model.classes[i], i);
       });
 
-      // 识别前先画网络骨架（4 层：52 → 64 → 32 → 5）
-      var sizes = [model.params.n_mfcc * 4].concat(model.weights.map(function (l) { return l.b.length; }));
+      // 识别前先画网络骨架（78 → 64 → 32 → 8）
+      var sizes = model.arch || [model.params.feature_dim].concat(model.weights.map(function (l) { return l.b.length; }));
       drawNetwork(sizes.map(function (n, i) {
         return { name: "层 " + (i + 1) + " · " + n + " 神经元", values: new Array(n).fill(0) };
       }), model.classes, model.classes.map(function () { return 0; }), el.netCanvas);
